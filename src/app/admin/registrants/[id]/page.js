@@ -284,8 +284,19 @@ export default function StudentDetailPage({ params }) {
           'ที่นั่ง': reg.seatNumber || '-',
           'คิว': reg.displayQueueNumber || '-',
           'สถานะ': getThaiStatus(reg.status).label,
-          'คะแนนสอบข้อเขียน': reg.writtenExamScore ?? reg.examScore ?? '-',
+          'คะแนนสอบข้อเขียน': reg.writtenExamTotal ?? reg.writtenExamScore ?? reg.examScore ?? '-',
+          'คะแนนเต็มสอบข้อเขียน': reg.writtenExamMaxTotal ?? '-',
+          'สถานะสอบข้อเขียน': (reg.writtenExamSubjects?.length > 0 || reg.writtenExamScore !== undefined || reg.examScore !== undefined) ? 'ประเมินแล้ว' : 'รอประเมิน',
+          'ข้อเสนอแนะข้อเขียน': reg.writtenExamNotes || '-',
         };
+
+        if (Array.isArray(reg.writtenExamSubjects)) {
+          reg.writtenExamSubjects.forEach(sub => {
+            if (sub?.name) {
+              row[`[ข้อเขียน] ${sub.name} (เต็ม ${sub.maxScore || '-'})`] = sub.score !== undefined && sub.score !== '' ? sub.score : '-';
+            }
+          });
+        }
 
         if (activity?.scoringConfig) {
           (activity.scoringConfig.generalCriteria || []).forEach(g => {

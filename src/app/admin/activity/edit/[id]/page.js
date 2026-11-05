@@ -93,6 +93,8 @@ export default function EditActivityPage({ params }) {
     }
   ]);
   const [requiredDocuments, setRequiredDocuments] = useState([]);
+  const [enableWrittenExam, setEnableWrittenExam] = useState(false);
+  const [writtenExamSubjects, setWrittenExamSubjects] = useState([]);
 
   // Registration State
   const [isRegistrationOpen, setIsRegistrationOpen] = useState(true);
@@ -345,6 +347,28 @@ export default function EditActivityPage({ params }) {
     }));
   };
 
+  // Written Exam Subjects Helpers
+  const handleAddWrittenSubject = () => {
+    const nextNum = writtenExamSubjects.length + 1;
+    setWrittenExamSubjects([
+      ...writtenExamSubjects,
+      { id: `subj_${Date.now()}`, name: `วิชาที่ ${nextNum}`, maxScore: 100 }
+    ]);
+  };
+
+  const handleRemoveWrittenSubject = (id) => {
+    setWrittenExamSubjects(writtenExamSubjects.filter(s => s.id !== id));
+  };
+
+  const handleWrittenSubjectChange = (id, field, value) => {
+    setWrittenExamSubjects(writtenExamSubjects.map(s => {
+      if (s.id === id) {
+        return { ...s, [field]: field === 'maxScore' ? (Number(value) || 0) : value };
+      }
+      return s;
+    }));
+  };
+
   const generalWeightSum = generalCriteria.reduce((sum, g) => sum + (Number(g.weight) || 0), 0);
 
   useEffect(() => {
@@ -442,6 +466,17 @@ export default function EditActivityPage({ params }) {
             if (data.scoringConfig.quotaCriteriaList) setQuotaCriteriaList(data.scoringConfig.quotaCriteriaList);
             if (data.scoringConfig.requiredDocuments) setRequiredDocuments(data.scoringConfig.requiredDocuments);
           }
+          if (Array.isArray(data.writtenExamSubjects)) {
+            setWrittenExamSubjects(data.writtenExamSubjects);
+          } else if (Array.isArray(data.writtenExamConfig?.subjects)) {
+            setWrittenExamSubjects(data.writtenExamConfig.subjects);
+          }
+          if (data.enableWrittenExam !== undefined) {
+            setEnableWrittenExam(Boolean(data.enableWrittenExam));
+          } else {
+            const hasExisting = (Array.isArray(data.writtenExamSubjects) && data.writtenExamSubjects.length > 0) || (Array.isArray(data.writtenExamConfig?.subjects) && data.writtenExamConfig.subjects.length > 0) || data.type === 'exam';
+            setEnableWrittenExam(Boolean(hasExisting));
+          }
         } else {
           setMessage("ไม่พบข้อมูลกิจกรรมนี้");
         }
@@ -499,6 +534,19 @@ export default function EditActivityPage({ params }) {
           quotaCriteriaList,
           requiredDocuments
         } : null,
+        enableWrittenExam: Boolean(enableWrittenExam),
+        writtenExamSubjects: enableWrittenExam ? writtenExamSubjects.map(s => ({
+          id: s.id || `subj_${Date.now()}`,
+          name: (s.name || '').trim(),
+          maxScore: Number(s.maxScore) || 100
+        })).filter(s => s.name) : [],
+        writtenExamConfig: {
+          subjects: enableWrittenExam ? writtenExamSubjects.map(s => ({
+            id: s.id || `subj_${Date.now()}`,
+            name: (s.name || '').trim(),
+            maxScore: Number(s.maxScore) || 100
+          })).filter(s => s.name) : []
+        },
         isRegistrationOpen,
         enablePostActivity,
         enableCertificate: enablePostActivity ? Boolean(enableCertificate) : false,
@@ -619,7 +667,20 @@ export default function EditActivityPage({ params }) {
                 <select
                   id="activityType"
                   value={activityType}
-                  onChange={(e) => setActivityType(e.target.value)}
+                  onChange={(e) => {
+                    const newType = e.target.value;
+                    setActivityType(newType);
+                    if (newType === 'exam' && !enableWrittenExam) {
+                      setEnableWrittenExam(true);
+                      if (writtenExamSubjects.length === 0) {
+                        setWrittenExamSubjects([
+                          { id: `subj_${Date.now()}_1`, name: 'คณิตศาสตร์', maxScore: 100 },
+                          { id: `subj_${Date.now()}_2`, name: 'วิทยาศาสตร์', maxScore: 100 },
+                          { id: `subj_${Date.now()}_3`, name: 'ภาษาอังกฤษ', maxScore: 100 }
+                        ]);
+                      }
+                    }
+                  }}
                   required
                   className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-lg text-sm font-normal text-slate-800 outline-none focus:border-[#000946] focus:ring-1 focus:ring-[#000946]/20 transition-all"
                 >
@@ -804,6 +865,39 @@ export default function EditActivityPage({ params }) {
                   }`}
                 >
                   {enablePostActivity ? 'เปิดใช้งาน' : 'ปิดใช้งาน'}
+                </button>
+              </div>
+
+              {/* Written Exam Scoring Toggle Card (Slot 6) */}
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="text-xs font-semibold text-slate-800 block truncate">
+                    ระบบคะแนนสอบข้อเขียน
+                  </span>
+                  <span className="text-xs text-slate-500 font-normal block truncate">
+                    บันทึกคะแนนสอบข้อเขียนแยกรายวิชา
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !enableWrittenExam;
+                    setEnableWrittenExam(next);
+                    if (next && writtenExamSubjects.length === 0) {
+                      setWrittenExamSubjects([
+                        { id: `subj_${Date.now()}_1`, name: 'คณิตศาสตร์', maxScore: 100 },
+                        { id: `subj_${Date.now()}_2`, name: 'วิทยาศาสตร์', maxScore: 100 },
+                        { id: `subj_${Date.now()}_3`, name: 'ภาษาอังกฤษ', maxScore: 100 }
+                      ]);
+                    }
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-normal border transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
+                    enableWrittenExam
+                      ? 'bg-amber-50 text-amber-700 border-amber-300 font-semibold'
+                      : 'bg-white text-slate-600 border-slate-300'
+                  }`}
+                >
+                  {enableWrittenExam ? 'เปิดใช้งาน' : 'ปิดใช้งาน'}
                 </button>
               </div>
             </div>
@@ -1054,6 +1148,71 @@ export default function EditActivityPage({ params }) {
                     เปิดใช้งานอัตโนมัติ
                   </span>
                 </div>
+              </div>
+            )}
+
+            {/* WRITTEN EXAM SUBJECTS CONFIGURATION */}
+            {enableWrittenExam && (
+              <div className="p-4 bg-amber-50/50 border border-amber-200 rounded-xl space-y-3 animate-in fade-in">
+                <div className="flex items-center justify-between flex-wrap gap-2 border-b border-amber-100 pb-2.5">
+                  <div>
+                    <h3 className="text-sm font-bold text-amber-950 flex items-center gap-1.5">
+                      <span>📝</span>
+                      <span>รายวิชาสอบข้อเขียน (Written Exam Subjects) ({writtenExamSubjects.length} วิชา)</span>
+                    </h3>
+                    <p className="text-xs text-amber-700 font-normal mt-0.5">
+                      กำหนดรายวิชาและคะแนนเต็มสำหรับการสอบข้อเขียน เพื่อใช้เป็นแบบฟอร์มเริ่มต้นในการกรอกคะแนนและ Export CSV
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAddWrittenSubject}
+                    className="px-3 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold rounded-lg border border-amber-300 transition-colors flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>+</span>
+                    <span>เพิ่มวิชา</span>
+                  </button>
+                </div>
+
+                {writtenExamSubjects.length === 0 ? (
+                  <div className="py-4 text-center text-xs text-amber-700 bg-white/70 border border-dashed border-amber-200 rounded-xl">
+                    ยังไม่ได้กำหนดรายวิชาสอบข้อเขียน (คลิกปุ่ม &quot;+ เพิ่มวิชา&quot; ด้านบนเพื่อเพิ่มวิชา เช่น คณิตศาสตร์, วิทยาศาสตร์, ภาษาอังกฤษ)
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {writtenExamSubjects.map((sub, sIdx) => (
+                      <div key={sub.id} className="flex items-center gap-2 bg-white p-2.5 rounded-lg border border-amber-200">
+                        <span className="text-xs text-slate-400 w-5 text-center font-bold">{sIdx + 1}.</span>
+                        <input
+                          type="text"
+                          value={sub.name}
+                          onChange={(e) => handleWrittenSubjectChange(sub.id, 'name', e.target.value)}
+                          placeholder="ชื่อวิชา เช่น คณิตศาสตร์"
+                          className="flex-1 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 outline-none focus:border-amber-400"
+                        />
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-xs text-slate-500 font-normal">คะแนนเต็ม:</span>
+                          <input
+                            type="number"
+                            min="1"
+                            value={sub.maxScore || 100}
+                            onChange={(e) => handleWrittenSubjectChange(sub.id, 'maxScore', e.target.value)}
+                            className="w-20 px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-center font-bold text-slate-800 outline-none focus:border-amber-400"
+                          />
+                          <span className="text-xs text-slate-500 font-normal">คะแนน</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveWrittenSubject(sub.id)}
+                          className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-slate-100 text-xs font-bold"
+                          title="ลบวิชานี้"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 

@@ -627,6 +627,11 @@ export default function ExaminerScoringModal({
                 <span className="text-base font-bold text-indigo-950 mt-0.5">
                   {resolvedWrittenExamScore !== null ? `${resolvedWrittenExamScore} คะแนน` : 'ไม่มีข้อมูล'}
                 </span>
+                {Array.isArray(registrant?.writtenExamSubjects) && registrant.writtenExamSubjects.length > 0 && (
+                  <span className="text-[11px] text-indigo-600 truncate block mt-0.5 font-normal" title={registrant.writtenExamSubjects.map(s => `${s.name}: ${s.score}/${s.maxScore}`).join(', ')}>
+                    {registrant.writtenExamSubjects.map(s => `${s.name} ${s.score}/${s.maxScore}`).join(' • ')}
+                  </span>
+                )}
               </div>
             </div>
 

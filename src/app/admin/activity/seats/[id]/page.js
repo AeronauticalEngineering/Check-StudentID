@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, use } from 'react';
+import { useState, useEffect, useCallback, useMemo, use } from 'react';
 import Link from 'next/link';
 import { db } from '../../../../../lib/firebase';
 import {
@@ -10,6 +10,7 @@ import {
 import Papa from 'papaparse';
 import { CSVLink } from 'react-csv';
 import ExaminerScoringModal from '../../../../../components/ExaminerScoringModal';
+import WrittenExamScoringModal from '../../../../../components/WrittenExamScoringModal';
 import { downloadCertificatePNG, downloadCertificatePDF, getCertificatePreviewDataUrl } from '../../../../../lib/certificateGenerator';
 import { StationSvgIcon } from '../../../../../components/StationIcons';
 
@@ -133,6 +134,7 @@ export default function SeatAssignmentPage({ params }) {
   const [showSummary, setShowSummary] = useState(false);
   const [editingCounter, setEditingCounter] = useState(null);
   const [scoringRegistrant, setScoringRegistrant] = useState(null);
+  const [writtenExamModalReg, setWrittenExamModalReg] = useState(null);
   const [selectedIds, setSelectedIds] = useState([]);
   const [confirmModal, setConfirmModal] = useState({
     isOpen: false,
@@ -1354,8 +1356,78 @@ export default function SeatAssignmentPage({ params }) {
     ? Boolean(activity.enableCertificate && activity?.enablePostActivity !== false)
     : Boolean(activity?.enablePostActivity !== false && (activity?.certificateTemplateUrl || activity?.certificateMode === 'individual_link'));
 
+  // Written Exam System Status (from dedicated toggle or smart backwards compatibility)
+  const hasWrittenExam = Boolean(
+    activity?.enableWrittenExam !== undefined
+      ? activity.enableWrittenExam
+      : (
+          activity?.type === 'exam' ||
+          (Array.isArray(activity?.writtenExamSubjects) && activity.writtenExamSubjects.length > 0) ||
+          (Array.isArray(activity?.writtenExamConfig?.subjects) && activity.writtenExamConfig.subjects.length > 0) ||
+          (isQueueType && registrants.some(r => r.writtenExamScore || r.writtenExamTotal || (Array.isArray(r.writtenExamSubjects) && r.writtenExamSubjects.length > 0)))
+        )
+  );
+
+  // Written Exam Helpers for Table & Export
+  const hasWrittenScore = (reg) => {
+    if (!reg) return false;
+    if (Array.isArray(reg.writtenExamSubjects) && reg.writtenExamSubjects.length > 0) return true;
+    if (reg.writtenExamTotal !== undefined && reg.writtenExamTotal !== null) return true;
+    if (reg.writtenExamScore !== undefined && reg.writtenExamScore !== null && String(reg.writtenExamScore).trim() !== '') return true;
+    if (reg.examScore !== undefined && reg.examScore !== null && String(reg.examScore).trim() !== '') return true;
+    return false;
+  };
+
+  const getWrittenScoreBadgeText = (reg) => {
+    if (!reg) return '-';
+    if (reg.writtenExamTotal !== undefined && reg.writtenExamTotal !== null) {
+      return reg.writtenExamMaxTotal ? `${reg.writtenExamTotal}/${reg.writtenExamMaxTotal}` : `${reg.writtenExamTotal}`;
+    }
+    if (reg.writtenExamScore !== undefined && reg.writtenExamScore !== null && String(reg.writtenExamScore).trim() !== '') {
+      return `${reg.writtenExamScore}`;
+    }
+    if (reg.examScore !== undefined && reg.examScore !== null && String(reg.examScore).trim() !== '') {
+      return `${reg.examScore}`;
+    }
+    return '-';
+  };
+
+  // Collect all unique written exam subjects across activity & registrants
+  const allWrittenSubjects = useMemo(() => {
+    const map = new Map();
+    // 1. From activity settings
+    (activity?.writtenExamConfig?.subjects || activity?.writtenExamSubjects || []).forEach(sub => {
+      if (sub?.name && String(sub.name).trim()) {
+        const trimmed = String(sub.name).trim();
+        map.set(trimmed, {
+          id: sub.id || trimmed,
+          name: trimmed,
+          maxScore: Number(sub.maxScore) || 100
+        });
+      }
+    });
+    // 2. From all registrants' recorded subjects
+    registrants.forEach(reg => {
+      if (Array.isArray(reg.writtenExamSubjects)) {
+        reg.writtenExamSubjects.forEach(sub => {
+          if (sub?.name && String(sub.name).trim()) {
+            const trimmed = String(sub.name).trim();
+            if (!map.has(trimmed)) {
+              map.set(trimmed, {
+                id: sub.id || trimmed,
+                name: trimmed,
+                maxScore: Number(sub.maxScore) || 100
+              });
+            }
+          }
+        });
+      }
+    });
+    return Array.from(map.values());
+  }, [activity?.writtenExamConfig, activity?.writtenExamSubjects, registrants]);
+
   const visibleColumnsCount = 9
-    + (isQueueType || isSeatType ? 1 : 0) // คะแนนข้อเขียน
+    + (hasWrittenExam ? 1 : 0) // คะแนนข้อเขียน
     + (isQueueType ? 2 : 0)
     + (isSeatType ? 1 : 0)
     + (activity?.enableScoring ? 1 : 0)
@@ -1372,7 +1444,16 @@ export default function SeatAssignmentPage({ params }) {
     { label: "ประเภท", key: "quota" },
     { label: "สถานะ", key: "status" },
     { label: "หลักสูตร", key: "course" },
-    { label: "คะแนนสอบข้อเขียน", key: "writtenExamScore" },
+    ...(hasWrittenExam ? [
+      ...allWrittenSubjects.map(sub => ({
+        label: `[ข้อเขียน] ${sub.name} (เต็ม ${sub.maxScore})`,
+        key: `score_written_${sub.name}`
+      })),
+      { label: "รวมคะแนนสอบข้อเขียน", key: "writtenExamTotalScore" },
+      ...(allWrittenSubjects.length > 0 ? [{ label: "คะแนนเต็มสอบข้อเขียน", key: "writtenExamMaxTotalScore" }] : []),
+      { label: "สถานะสอบข้อเขียน", key: "writtenExamStatus" },
+      { label: "ข้อเสนอแนะข้อเขียน", key: "writtenExamNotes" },
+    ] : []),
     ...(hasStations ? [
       { label: "ผ่านฐาน (จำนวน)", key: "passedStationsCount" },
       { label: "กิจกรรมฐานทั้งหมด", key: "totalStationsCount" },
@@ -1426,12 +1507,23 @@ export default function SeatAssignmentPage({ params }) {
     const passedStations = reg.passedStations || {};
     const passedCount = allStations.filter(s => passedStations[s.id]?.passed).length;
     const regQuota = reg.quota || evalScore.quota || '-';
-    const writtenScoreVal =
-      reg.writtenExamScore !== undefined && reg.writtenExamScore !== null && String(reg.writtenExamScore).trim() !== ''
-        ? reg.writtenExamScore
-        : reg.examScore !== undefined && reg.examScore !== null && String(reg.examScore).trim() !== ''
-        ? reg.examScore
-        : '-';
+
+    const writtenSubjects = Array.isArray(reg.writtenExamSubjects) ? reg.writtenExamSubjects : [];
+    const writtenSubjectMap = new Map();
+    writtenSubjects.forEach(s => {
+      if (s?.name) writtenSubjectMap.set(String(s.name).trim(), s.score);
+    });
+
+    const isWrittenScored = hasWrittenScore(reg);
+    const writtenTotalVal = reg.writtenExamTotal !== undefined && reg.writtenExamTotal !== null
+      ? `${reg.writtenExamTotal}`
+      : (reg.writtenExamScore !== undefined && reg.writtenExamScore !== null && String(reg.writtenExamScore).trim() !== ''
+        ? `${reg.writtenExamScore}`
+        : (reg.examScore !== undefined && reg.examScore !== null && String(reg.examScore).trim() !== '' ? `${reg.examScore}` : '-'));
+
+    const writtenMaxVal = reg.writtenExamMaxTotal !== undefined && reg.writtenExamMaxTotal !== null
+      ? `${reg.writtenExamMaxTotal}`
+      : '-';
 
     const row = {
       index: idx + 1,
@@ -1442,7 +1534,11 @@ export default function SeatAssignmentPage({ params }) {
       quota: regQuota,
       status: translateStatus(reg.status),
       course: reg.course || '',
-      writtenExamScore: writtenScoreVal,
+      writtenExamScore: writtenTotalVal,
+      writtenExamTotalScore: writtenTotalVal,
+      writtenExamMaxTotalScore: writtenMaxVal,
+      writtenExamStatus: isWrittenScored ? 'ประเมินแล้ว' : 'รอประเมิน',
+      writtenExamNotes: reg.writtenExamNotes || '-',
       ...(hasStations ? {
         passedStationsCount: passedCount,
         totalStationsCount: allStations.length,
@@ -1482,6 +1578,11 @@ export default function SeatAssignmentPage({ params }) {
       })(),
       examinerNotes: evalScore.notes || '-'
     };
+
+    allWrittenSubjects.forEach(sub => {
+      const rawVal = writtenSubjectMap.get(sub.name);
+      row[`score_written_${sub.name}`] = rawVal !== undefined && rawVal !== '' ? rawVal : '-';
+    });
 
     if (activity?.enableScoring && activity?.scoringConfig) {
       // General criteria scores
@@ -2140,7 +2241,7 @@ export default function SeatAssignmentPage({ params }) {
                   <div className="flex items-center justify-between">ประเภท <SortIcon columnKey="quota" /></div>
                 </th>
 
-                {(isQueueType || isSeatType) && (
+                {hasWrittenExam && (
                   <th className="px-3 py-2.5 w-28 text-center border-r border-slate-200 cursor-pointer hover:text-slate-900" onClick={() => handleSort('writtenExamScore')}>
                     <div className="flex items-center justify-between">คะแนนข้อเขียน <SortIcon columnKey="writtenExamScore" /></div>
                   </th>
@@ -2338,8 +2439,8 @@ export default function SeatAssignmentPage({ params }) {
                       )}
                     </td>
 
-                    {(isQueueType || isSeatType) && (
-                      <td className="px-3 py-2 text-center border-r border-slate-100">
+                    {hasWrittenExam && (
+                      <td className="px-3 py-2 text-center border-r border-slate-100 whitespace-nowrap">
                         {isEditing ? (
                           <input
                             type="text"
@@ -2349,14 +2450,29 @@ export default function SeatAssignmentPage({ params }) {
                             className="w-full px-1.5 py-0.5 bg-white border border-slate-300 rounded text-xs text-center font-semibold"
                           />
                         ) : (
-                          (reg.writtenExamScore !== undefined && reg.writtenExamScore !== null && String(reg.writtenExamScore).trim() !== '') ||
-                          (reg.examScore !== undefined && reg.examScore !== null && String(reg.examScore).trim() !== '') ? (
-                            <span className="inline-block px-2 py-0.5 rounded text-xs bg-amber-50 text-amber-800 font-bold border border-amber-200">
-                              {reg.writtenExamScore ?? reg.examScore}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">-</span>
-                          )
+                          <div className="flex items-center justify-center gap-1.5">
+                            {hasWrittenScore(reg) ? (
+                              <button
+                                type="button"
+                                onClick={() => setWrittenExamModalReg(reg)}
+                                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-mono font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 transition-all cursor-pointer shadow-xs active:scale-95"
+                                title="คลิกเพื่อดูหรือแก้ไขคะแนนสอบข้อเขียนรายวิชา"
+                              >
+                                <span>{getWrittenScoreBadgeText(reg)}</span>
+                                <span className="text-[11px]">📝</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setWrittenExamModalReg(reg)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] text-slate-500 hover:text-amber-800 bg-slate-50 hover:bg-amber-50 border border-slate-200 hover:border-amber-300 transition-all cursor-pointer shadow-xs active:scale-95"
+                                title="คลิกเพื่อบันทึกคะแนนสอบข้อเขียนรายวิชา"
+                              >
+                                <span>รอประเมิน</span>
+                                <span className="text-[11px]">📝</span>
+                              </button>
+                            )}
+                          </div>
                         )}
                       </td>
                     )}
@@ -3072,6 +3188,56 @@ export default function SeatAssignmentPage({ params }) {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Examiner Interview Scoring Modal */}
+      {scoringRegistrant && (
+        <ExaminerScoringModal
+          isOpen={Boolean(scoringRegistrant)}
+          onClose={() => setScoringRegistrant(null)}
+          registrant={scoringRegistrant}
+          candidate={scoringRegistrant}
+          activity={activity}
+          activityId={activityId}
+          activityName={activity?.name}
+          courseOptions={courseOptions}
+          allChannels={activityChannels}
+          writtenExamScore={scoringRegistrant?.writtenExamTotal ?? scoringRegistrant?.writtenExamScore ?? scoringRegistrant?.examScore}
+          onScoreSaved={(updated) => {
+            setRegistrants(prev => prev.map(r => r.id === updated.id ? { ...r, ...updated } : r));
+            setScoringRegistrant(null);
+            setMessage('✅ บันทึกผลการประเมินสัมภาษณ์เรียบร้อยแล้ว');
+            setTimeout(() => setMessage(''), 3500);
+          }}
+          onSaveSuccess={(updated) => {
+            if (updated) {
+              setRegistrants(prev => prev.map(r => r.id === updated.id ? { ...r, ...updated } : r));
+            }
+            setScoringRegistrant(null);
+          }}
+        />
+      )}
+
+      {/* Written Exam Scoring Modal */}
+      {writtenExamModalReg && (
+        <WrittenExamScoringModal
+          isOpen={Boolean(writtenExamModalReg)}
+          onClose={() => setWrittenExamModalReg(null)}
+          registrant={writtenExamModalReg}
+          activity={activity}
+          onScoreSaved={(updated) => {
+            setRegistrants(prev => prev.map(r => r.id === updated.id ? { ...r, ...updated } : r));
+            setWrittenExamModalReg(null);
+            setMessage('✅ บันทึกคะแนนสอบข้อเขียนเรียบร้อยแล้ว');
+            setTimeout(() => setMessage(''), 3500);
+          }}
+          onSaveSuccess={(updated) => {
+            if (updated) {
+              setRegistrants(prev => prev.map(r => r.id === updated.id ? { ...r, ...updated } : r));
+            }
+            setWrittenExamModalReg(null);
+          }}
+        />
       )}
     </div>
   );
