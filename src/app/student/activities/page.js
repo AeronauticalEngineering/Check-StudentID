@@ -63,10 +63,12 @@ export default function ActivitiesListPage() {
     const fetchData = async () => {
       setIsLoading(true);
       try {
-        // 1. ดึงข้อมูล Categories และ Activities
+        // 1. ดึงข้อมูล Categories และ Activities (แสดงกิจกรรมตลอดทั้งวันจัดงานจนถึง 23:59 น.)
+        const startOfToday = new Date();
+        startOfToday.setHours(0, 0, 0, 0);
         const [categoriesSnap, activitiesSnapshot] = await Promise.all([
           getDocs(collection(db, 'categories')),
-          getDocs(query(collection(db, 'activities'), where("activityDate", ">=", Timestamp.now()))),
+          getDocs(query(collection(db, 'activities'), where("activityDate", ">=", Timestamp.fromDate(startOfToday)))),
         ]);
 
         const catMap = {};

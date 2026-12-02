@@ -1090,10 +1090,35 @@ export default function SeatAssignmentPage({ params }) {
             return 'quota';
           }
 
-          // Written Exam Score
+          // Written Exam Notes
           if (
-            clean.includes('คะแนนสอบข้อเขียน') || clean.includes('คะแนนข้อเขียน') || clean === 'ข้อเขียน' ||
-            clean === 'writtenexamscore' || clean === 'examscore' || clean === 'writtenscore'
+            clean.includes('ข้อเสนอแนะข้อเขียน') || clean === 'writtenexamnotes' || clean === 'examnotes'
+          ) {
+            return 'writtenExamNotes';
+          }
+
+          // Written Exam Max Total
+          if (
+            clean.includes('คะแนนเต็มสอบข้อเขียน') || clean.includes('คะแนนเต็มข้อเขียน') ||
+            clean === 'writtenexammaxtotal' || clean === 'writtenexammaxtotalscore'
+          ) {
+            return 'writtenExamMaxTotal';
+          }
+
+          // Written Exam Status (ignore on import, derived from scores)
+          if (
+            clean.includes('สถานะสอบข้อเขียน') || clean.includes('สถานะข้อเขียน') || clean === 'writtenexamstatus'
+          ) {
+            return 'writtenExamStatus';
+          }
+
+          // Written Exam Score (Total)
+          if (
+            !raw.startsWith('[ข้อเขียน]') && (
+              clean.includes('คะแนนสอบข้อเขียน') || clean.includes('คะแนนข้อเขียน') || clean === 'ข้อเขียน' ||
+              clean === 'writtenexamscore' || clean === 'writtenexamtotal' || clean === 'writtenexamtotalscore' ||
+              clean === 'examscore' || clean === 'writtenscore'
+            )
           ) {
             return 'writtenExamScore';
           }
@@ -1191,13 +1216,55 @@ export default function SeatAssignmentPage({ params }) {
           return s === 'true' || s === '1' || s === 'อนุมัติ' || s === 'yes' || s === 'ผ่าน' || s === 'เปิด' || s === 'y';
         };
 
+        const cleanCsvVal = (val) => {
+          if (val === undefined || val === null) return '';
+          const s = String(val).trim();
+          return s === '-' ? '' : s;
+        };
+
+        const parseWrittenSubjectHeader = (header) => {
+          const raw = String(header || '').replace(/^\uFEFF/, '').trim();
+          const match = raw.match(/^\[ข้อเขียน\]\s*(.+?)(?:\s*\(เต็ม\s*([0-9.]+)\))?$/i);
+          if (!match) return null;
+          const name = match[1].trim();
+          const maxScore = match[2] !== undefined ? Number(match[2]) : null;
+          if (!name) return null;
+          return { name, maxScore: maxScore !== null && !isNaN(maxScore) ? maxScore : null };
+        };
+
+        const activitySubjectList = activity?.writtenExamConfig?.subjects || activity?.writtenExamSubjects || [];
+        const activitySubjectByName = new Map();
+        activitySubjectList.forEach(sub => {
+          if (sub?.name) {
+            activitySubjectByName.set(String(sub.name).trim().toLowerCase(), sub);
+          }
+        });
+
         const mappedData = results.data.map(row => {
           const newRow = {};
-          Object.keys(row).forEach(key => {
+          const parsedWrittenSubjects = [];
+          Object.keys(row).forEach((key, colIdx) => {
             const cleanKey = key.replace(/^\uFEFF/, '').trim();
+            const subjectMeta = parseWrittenSubjectHeader(cleanKey);
+            if (subjectMeta) {
+              const matchedActSub = activitySubjectByName.get(subjectMeta.name.toLowerCase());
+              const maxScore = subjectMeta.maxScore !== null
+                ? subjectMeta.maxScore
+                : (matchedActSub?.maxScore !== undefined ? Number(matchedActSub.maxScore) : 100);
+              const rawCell = cleanCsvVal(row[key]);
+              const numericScore = rawCell !== '' && !isNaN(Number(rawCell)) ? Number(rawCell) : null;
+              parsedWrittenSubjects.push({
+                id: matchedActSub?.id || `subj_csv_${colIdx}`,
+                name: matchedActSub?.name || subjectMeta.name,
+                maxScore: isNaN(maxScore) ? 100 : maxScore,
+                score: numericScore
+              });
+              return;
+            }
             const engKey = detectFieldFromHeader(cleanKey);
             newRow[engKey] = row[key];
           });
+          newRow._parsedWrittenSubjects = parsedWrittenSubjects;
           return newRow;
         });
 
@@ -1283,26 +1350,65 @@ export default function SeatAssignmentPage({ params }) {
               });
             }
 
+            // Build written exam payload from per-subject columns ([ข้อเขียน] ...) and/or total score column
+            const parsedSubs = Array.isArray(reg._parsedWrittenSubjects) ? reg._parsedWrittenSubjects : [];
+            const hasAnySubjectScore = parsedSubs.some(s => s.score !== null && !isNaN(s.score));
+            const rawWrittenTotal = cleanCsvVal(reg.writtenExamScore);
+            const rawWrittenMax = cleanCsvVal(reg.writtenExamMaxTotal);
+            const rawWrittenNotes = cleanCsvVal(reg.writtenExamNotes);
+
+            let finalWrittenExamScore = null;
+            let finalWrittenExamTotal = null;
+            let finalWrittenExamMaxTotal = null;
+            let finalWrittenExamSubjects = null;
+
+            if (hasAnySubjectScore) {
+              finalWrittenExamSubjects = parsedSubs.map(s => ({
+                id: s.id,
+                name: s.name,
+                maxScore: Number(s.maxScore) || 100,
+                score: s.score !== null && !isNaN(s.score) ? Number(s.score) : 0
+              }));
+              const sumScore = Math.round(finalWrittenExamSubjects.reduce((acc, s) => acc + (Number(s.score) || 0), 0) * 100) / 100;
+              const sumMax = Math.round(finalWrittenExamSubjects.reduce((acc, s) => acc + (Number(s.maxScore) || 0), 0) * 100) / 100;
+              finalWrittenExamTotal = sumScore;
+              finalWrittenExamMaxTotal = sumMax;
+              finalWrittenExamScore = sumScore;
+            } else if (rawWrittenTotal !== '') {
+              const numTotal = Number(rawWrittenTotal);
+              finalWrittenExamScore = !isNaN(numTotal) ? numTotal : rawWrittenTotal;
+              if (!isNaN(numTotal)) {
+                finalWrittenExamTotal = numTotal;
+                if (rawWrittenMax !== '' && !isNaN(Number(rawWrittenMax))) {
+                  finalWrittenExamMaxTotal = Number(rawWrittenMax);
+                }
+              }
+            }
+
             const newRegRef = doc(collection(db, 'registrations'));
             batch.set(newRegRef, {
               activityId,
               courseId: activity?.courseId || null,
               fullName,
               fullNameEn: cleanFullNameEn,
-              studentId: reg.studentId || null,
+              studentId: cleanCsvVal(reg.studentId) || null,
               nationalId: cleanNat,
-              course: reg.course || null,
-              quota: reg.quota || null,
-              writtenExamScore: reg.writtenExamScore !== undefined && reg.writtenExamScore !== null && String(reg.writtenExamScore).trim() !== '' ? String(reg.writtenExamScore).trim() : null,
-              seatNumber: reg.seatNumber || null,
-              timeSlot: reg.timeSlot || null,
+              course: cleanCsvVal(reg.course) || null,
+              quota: cleanCsvVal(reg.quota) || null,
+              writtenExamScore: finalWrittenExamScore,
+              ...(finalWrittenExamTotal !== null ? { writtenExamTotal: finalWrittenExamTotal } : {}),
+              ...(finalWrittenExamMaxTotal !== null ? { writtenExamMaxTotal: finalWrittenExamMaxTotal } : {}),
+              ...(finalWrittenExamSubjects ? { writtenExamSubjects: finalWrittenExamSubjects } : {}),
+              ...(rawWrittenNotes ? { writtenExamNotes: rawWrittenNotes } : {}),
+              seatNumber: cleanCsvVal(reg.seatNumber) || null,
+              timeSlot: cleanCsvVal(reg.timeSlot) || null,
               status: normalizeImportStatus(reg.status),
               registeredBy: 'admin_csv_import',
               registeredAt: serverTimestamp(),
               lineUserId: lineUserIdToUse,
-              displayQueueNumber: reg.displayQueueNumber || null,
+              displayQueueNumber: cleanCsvVal(reg.displayQueueNumber) || null,
               certificateApproved: normalizeApproved(reg.certificateApproved),
-              certificateUrl: reg.certificateUrl ? String(reg.certificateUrl).trim() : null,
+              certificateUrl: cleanCsvVal(reg.certificateUrl) || null,
               importOrder: i,
             });
             addedCount++;
@@ -1372,21 +1478,21 @@ export default function SeatAssignmentPage({ params }) {
   const hasWrittenScore = (reg) => {
     if (!reg) return false;
     if (Array.isArray(reg.writtenExamSubjects) && reg.writtenExamSubjects.length > 0) return true;
-    if (reg.writtenExamTotal !== undefined && reg.writtenExamTotal !== null) return true;
-    if (reg.writtenExamScore !== undefined && reg.writtenExamScore !== null && String(reg.writtenExamScore).trim() !== '') return true;
-    if (reg.examScore !== undefined && reg.examScore !== null && String(reg.examScore).trim() !== '') return true;
+    if (reg.writtenExamTotal !== undefined && reg.writtenExamTotal !== null && String(reg.writtenExamTotal).trim() !== '' && String(reg.writtenExamTotal).trim() !== '-') return true;
+    if (reg.writtenExamScore !== undefined && reg.writtenExamScore !== null && String(reg.writtenExamScore).trim() !== '' && String(reg.writtenExamScore).trim() !== '-') return true;
+    if (reg.examScore !== undefined && reg.examScore !== null && String(reg.examScore).trim() !== '' && String(reg.examScore).trim() !== '-') return true;
     return false;
   };
 
   const getWrittenScoreBadgeText = (reg) => {
     if (!reg) return '-';
-    if (reg.writtenExamTotal !== undefined && reg.writtenExamTotal !== null) {
+    if (reg.writtenExamTotal !== undefined && reg.writtenExamTotal !== null && String(reg.writtenExamTotal).trim() !== '' && String(reg.writtenExamTotal).trim() !== '-') {
       return reg.writtenExamMaxTotal ? `${reg.writtenExamTotal}/${reg.writtenExamMaxTotal}` : `${reg.writtenExamTotal}`;
     }
-    if (reg.writtenExamScore !== undefined && reg.writtenExamScore !== null && String(reg.writtenExamScore).trim() !== '') {
+    if (reg.writtenExamScore !== undefined && reg.writtenExamScore !== null && String(reg.writtenExamScore).trim() !== '' && String(reg.writtenExamScore).trim() !== '-') {
       return `${reg.writtenExamScore}`;
     }
-    if (reg.examScore !== undefined && reg.examScore !== null && String(reg.examScore).trim() !== '') {
+    if (reg.examScore !== undefined && reg.examScore !== null && String(reg.examScore).trim() !== '' && String(reg.examScore).trim() !== '-') {
       return `${reg.examScore}`;
     }
     return '-';

@@ -77,7 +77,8 @@ export default function SelectEvaluationPage() {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
         {filteredActivities.map(activity => {
           const activityDate = activity.activityDate?.toDate ? activity.activityDate.toDate() : (activity.activityDate ? new Date(activity.activityDate) : null);
-          const isPast = activityDate && activityDate < new Date();
+          const endOfActivityDay = activityDate ? new Date(activityDate.getFullYear(), activityDate.getMonth(), activityDate.getDate(), 23, 59, 59, 999) : null;
+          const isPast = endOfActivityDay && endOfActivityDay < new Date();
 
           return (
             <div
@@ -86,11 +87,10 @@ export default function SelectEvaluationPage() {
             >
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium border ${
-                    activity.enableEvaluation
+                  <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium border ${activity.enableEvaluation
                       ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                       : 'bg-slate-100 text-slate-600 border-slate-200'
-                  }`}>
+                    }`}>
                     {activity.enableEvaluation ? '● เปิดรับการประเมิน' : '○ ปิดการประเมิน'}
                   </span>
                   {isPast && (

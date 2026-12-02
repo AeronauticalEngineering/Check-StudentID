@@ -311,6 +311,19 @@ export default function WrittenExamScoringModal({
             </div>
           </div>
 
+          {/* Legacy total-only score notice (when imported without subject breakdown) */}
+          {(!Array.isArray(registrant.writtenExamSubjects) || registrant.writtenExamSubjects.length === 0) &&
+            registrant.writtenExamScore !== undefined &&
+            registrant.writtenExamScore !== null &&
+            String(registrant.writtenExamScore).trim() !== '' &&
+            String(registrant.writtenExamScore).trim() !== '-' && (
+            <div className="px-3.5 py-2.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-center justify-between gap-2">
+              <span>
+                พบคะแนนสอบข้อเขียนรวมเดิม <strong>{registrant.writtenExamScore} คะแนน</strong> (ยังไม่มีรายละเอียดแยกรายวิชา) กรุณากรอกคะแนนแต่ละวิชาด้านล่างแล้วกดบันทึก
+              </span>
+            </div>
+          )}
+
           {/* Subjects Card */}
           <div className="border border-slate-200 rounded-xl p-4 bg-white space-y-3 shadow-xs">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 flex-wrap gap-2">

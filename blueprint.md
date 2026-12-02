@@ -748,3 +748,22 @@ AERO Student is an end-to-end Student Activity Registration, Seating Allocation,
 2. **การควบคุมการแสดงผลในหน้าตารางรายชื่อ (`src/app/admin/activity/seats/[id]/page.js`)**:
    - ตรวจสอบสถานะ `hasWrittenExam` จาก `activity.enableWrittenExam` หรือตรวจสอบความเข้ากันได้ย้อนหลัง (เช่น กิจกรรมเดิมที่มีข้อมูลคะแนนข้อเขียนอยู่แล้ว)
    - หากกิจกรรมใดไม่ได้เปิดใช้งานระบบคะแนนข้อเขียน จะไม่แสดงคอลัมน์คะแนนข้อเขียนในตารางและไฟล์ Export CSV ทำให้หน้าจอเป็นระเบียบ สะอาดตา และไม่แสดงข้อมูลที่ไม่จำเป็น
+
+
+### 42. ปรับมาตรฐานเวลาตัดจบกิจกรรม (End-of-Day 23:59 น.) ให้ตรงกันทุกหน้า
+1. **หน้านักเรียนค้นหากิจกรรม (`src/app/student/activities/page.js`)**:
+   - เปลี่ยน Query จาก `where("activityDate", ">=", Timestamp.now())` เป็น `where("activityDate", ">=", Timestamp.fromDate(startOfToday))` (`00:00:00` ของวันนี้) เพื่อให้กิจกรรมที่จัดในวันนี้ยังคงแสดงตลอดทั้งวันจนถึง `23:59:59 น.` ไม่หายไปทันทีที่เลยเวลาเริ่มต้น
+2. **หน้าแอดมินผลการประเมิน (`src/app/admin/evaluation/page.js`)**:
+   - ปรับเงื่อนไข `isPast` จาก `activityDate < new Date()` เป็นเปรียบเทียบกับสิ้นวันจัดกิจกรรม (`23:59:59.999`) เพื่อไม่ให้ขึ้นป้าย "จบกิจกรรมแล้ว" ระหว่างที่กิจกรรมกำลังจัดอยู่ในวันนั้น
+3. **หน้าแอดมินสแกนรับคิว (`src/app/admin/queue/scanner/page.js`)**:
+   - เพิ่มการกรองกิจกรรมประเภทคิวด้วย `endOfDay (23:59:59.999) >= now` ให้ตรงกับหน้าเรียกคิว (`src/app/admin/queue/call/page.js`) เพื่อไม่ให้กิจกรรมคิวที่จบไปแล้วค้างแสดงอยู่
+
+
+### 43. แก้ไขระบบนำเข้า CSV คะแนนสอบข้อเขียนรายวิชา (`[ข้อเขียน] ...`) ให้แสดงผลครบทั้งฝั่ง Admin และโต๊ะกรรมการ
+1. **การนำเข้า CSV (`src/app/admin/activity/seats/[id]/page.js`)**:
+   - รองรับการอ่านคอลัมน์รายวิชาจากไฟล์ที่ Export ออกไปในรูปแบบ `[ข้อเขียน] <ชื่อวิชา> (เต็ม <คะแนนเต็ม>)` โดยจับคู่กับรายวิชาของกิจกรรมอัตโนมัติ และบันทึก `writtenExamSubjects`, `writtenExamTotal`, `writtenExamMaxTotal`, `writtenExamScore`, และ `writtenExamNotes` ครบถ้วน
+   - หากใน CSV มีการกรอกคะแนนรายวิชา ระบบจะคำนวณผลรวมคะแนน (`writtenExamTotal`) และคะแนนเต็ม (`writtenExamMaxTotal`) ให้ทันที แม้ช่องรวมคะแนนจะว่างหรือเป็น `-`
+   - ล้างค่า `-` ที่ติดมาจากการ Export CSV ออกเป็นค่าว่าง (`null`) สำหรับ `quota`, `writtenExamScore`, `writtenExamNotes`, `seatNumber`, `timeSlot`, `displayQueueNumber`, `certificateUrl`
+2. **หน้าต่างคะแนนฝั่งกรรมการและ Admin (`src/components/ExaminerScoringModal.js`, `src/app/station/examiner/[activityId]/[channelId]/page.js`, `src/components/WrittenExamScoringModal.js`)**:
+   - เพิ่ม Fallback อ่านจาก `writtenExamTotal` ควบคู่กับ `writtenExamScore` และข้ามค่า `-` เพื่อให้โต๊ะกรรมการแสดงทั้งคะแนนรวมและรายละเอียดคะแนนรายวิชาครบถ้วน
+   - แสดงข้อความแจ้งเตือนคะแนนรวมเดิมใน `WrittenExamScoringModal` กรณีข้อมูลเก่ามีเฉพาะคะแนนรวมโดยยังไม่มีรายละเอียดรายวิชา

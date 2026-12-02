@@ -64,12 +64,15 @@ export default function ExaminerScoringModal({
   writtenExamScore: writtenExamScoreProp
 }) {
   const registrant = registrantProp || candidate;
+  const isValidScoreVal = (v) => v !== undefined && v !== null && String(v).trim() !== '' && String(v).trim() !== '-';
   const resolvedWrittenExamScore =
-    writtenExamScoreProp !== undefined && writtenExamScoreProp !== null && String(writtenExamScoreProp).trim() !== ''
+    isValidScoreVal(writtenExamScoreProp)
       ? writtenExamScoreProp
-      : registrant?.writtenExamScore !== undefined && registrant?.writtenExamScore !== null && String(registrant.writtenExamScore).trim() !== ''
+      : isValidScoreVal(registrant?.writtenExamTotal)
+      ? registrant.writtenExamTotal
+      : isValidScoreVal(registrant?.writtenExamScore)
       ? registrant.writtenExamScore
-      : registrant?.examScore !== undefined && registrant?.examScore !== null && String(registrant.examScore).trim() !== ''
+      : isValidScoreVal(registrant?.examScore)
       ? registrant.examScore
       : null;
 
@@ -628,7 +631,7 @@ export default function ExaminerScoringModal({
                   {resolvedWrittenExamScore !== null ? `${resolvedWrittenExamScore} คะแนน` : 'ไม่มีข้อมูล'}
                 </span>
                 {Array.isArray(registrant?.writtenExamSubjects) && registrant.writtenExamSubjects.length > 0 && (
-                  <span className="text-[11px] text-indigo-600 truncate block mt-0.5 font-normal" title={registrant.writtenExamSubjects.map(s => `${s.name}: ${s.score}/${s.maxScore}`).join(', ')}>
+                  <span className="text-[11px] text-indigo-600 line-clamp-2 leading-tight block mt-0.5 font-normal" title={registrant.writtenExamSubjects.map(s => `${s.name}: ${s.score}/${s.maxScore}`).join(', ')}>
                     {registrant.writtenExamSubjects.map(s => `${s.name} ${s.score}/${s.maxScore}`).join(' • ')}
                   </span>
                 )}

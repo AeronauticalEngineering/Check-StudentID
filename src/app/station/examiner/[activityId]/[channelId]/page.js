@@ -205,10 +205,14 @@ export default function StationExaminerPage({ params }) {
   // Resolve pre-interview written exam score for a candidate
   const getWrittenExamScore = (cand) => {
     if (!cand) return null;
-    if (cand.writtenExamScore !== undefined && cand.writtenExamScore !== null && String(cand.writtenExamScore).trim() !== '') {
+    const isValidScore = (v) => v !== undefined && v !== null && String(v).trim() !== '' && String(v).trim() !== '-';
+    if (isValidScore(cand.writtenExamTotal)) {
+      return cand.writtenExamTotal;
+    }
+    if (isValidScore(cand.writtenExamScore)) {
       return cand.writtenExamScore;
     }
-    if (cand.examScore !== undefined && cand.examScore !== null && String(cand.examScore).trim() !== '') {
+    if (isValidScore(cand.examScore)) {
       return cand.examScore;
     }
     if (cand.nationalId && writtenExamScoresMap[cand.nationalId] !== undefined) {

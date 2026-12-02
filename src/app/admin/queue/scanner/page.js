@@ -16,7 +16,16 @@ export default function SelectQueueScannerPage() {
         const q = query(activitiesRef, where('type', '==', 'queue'));
         const querySnapshot = await getDocs(q);
         const activities = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        setQueueActivities(activities);
+
+        const now = new Date();
+        const ongoingActivities = activities.filter(activity => {
+          if (!activity.activityDate?.toDate) return true;
+          const dt = activity.activityDate.toDate();
+          const endOfDay = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), 23, 59, 59, 999);
+          return endOfDay >= now;
+        });
+
+        setQueueActivities(ongoingActivities);
       } catch (error) {
         console.error("Error fetching queue activities:", error);
       } finally {
