@@ -151,9 +151,9 @@ export default function QueueDisplayPage({ params }) {
   };
 
   return (
-    <div className="h-screen w-screen overflow-hidden bg-slate-100 p-4 md:p-6 lg:p-8 flex flex-col font-sans select-none">
+    <div className="min-h-screen lg:h-screen w-full lg:overflow-hidden bg-slate-100 p-3 sm:p-4 md:p-6 lg:p-8 flex flex-col font-sans select-none">
       {/* High Contrast Header Bar */}
-      <header className="bg-white border border-slate-200 shadow-xs px-5 py-3 rounded-2xl flex items-center justify-between gap-4 mb-4 md:mb-6 shrink-0">
+      <header className="bg-white border border-slate-200 shadow-xs px-3.5 py-2.5 sm:px-5 sm:py-3 rounded-2xl flex items-center justify-between gap-2 sm:gap-4 mb-3 sm:mb-4 md:mb-6 shrink-0">
         {/* Left: Activity Name */}
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-10 h-10 rounded-xl bg-[#000946] flex items-center justify-center text-white shrink-0 shadow-xs">
@@ -246,21 +246,21 @@ export default function QueueDisplayPage({ params }) {
           <span>ยังไม่มีช่องบริการที่เปิดใช้งาน</span>
         </div>
       ) : (
-        <div className={`flex-1 grid gap-4 md:gap-6 lg:gap-8 ${getGridColsClass(channels.length)} min-h-0 overflow-y-auto`}>
+        <div className={`flex-1 grid gap-3 sm:gap-4 md:gap-6 ${getGridColsClass(channels.length)} auto-rows-max lg:auto-rows-fr lg:min-h-0 lg:overflow-y-auto pb-4 lg:pb-0`}>
           {channels.map((channel) => {
             const isPulsing = pulsingChannels[channel.id];
             return (
               <div
                 key={channel.id}
-                className={`rounded-2xl border overflow-hidden flex flex-col transition-all duration-200 shadow-sm ${
+                className={`rounded-2xl border overflow-hidden flex flex-col transition-all duration-200 shadow-sm min-h-[180px] sm:min-h-[210px] lg:min-h-0 ${
                   isPulsing
-                    ? 'bg-red-50/40 border-red-500 ring-8 ring-red-500/30 z-10 scale-[1.02]'
+                    ? 'bg-red-50/40 border-red-500 ring-4 sm:ring-8 ring-red-500/30 z-10 lg:scale-[1.02]'
                     : 'bg-white border-slate-200'
                 }`}
               >
                 {/* Station Header */}
                 <div
-                  className={`px-5 py-3.5 flex items-center justify-between gap-2 shrink-0 ${
+                  className={`px-4 py-2.5 sm:px-5 sm:py-3 flex items-center justify-between gap-2 shrink-0 ${
                     isPulsing
                       ? 'bg-red-600 text-white'
                       : 'bg-[#000946] text-white'
@@ -269,15 +269,15 @@ export default function QueueDisplayPage({ params }) {
                   <h2 className="text-base md:text-lg lg:text-xl font-bold truncate text-white">
                     {channel.name || channel.channelName || `ช่องบริการ ${channel.channelNumber}`}
                   </h2>
-                  <span className="text-sm font-normal px-3 py-0.5 rounded-full bg-white/20 text-white truncate border border-white/20">
+                  <span className="text-xs sm:text-sm font-normal px-2.5 sm:px-3 py-0.5 rounded-full bg-white/20 text-white truncate border border-white/20 shrink-0">
                     {channel.servingCourse || 'ทุกหลักสูตร'}
                   </span>
                 </div>
 
                 {/* Massive Queue Display Area */}
-                <div className="flex-1 flex flex-col items-center justify-center p-6 md:p-8 text-center min-h-[160px] space-y-3">
+                <div className="flex-1 flex flex-col items-center justify-center px-4 py-5 sm:p-5 lg:p-4 xl:p-6 text-center gap-2 sm:gap-2.5 min-h-0">
                   <span
-                    className={`text-sm font-normal uppercase tracking-wider block px-3 py-1 rounded-full ${
+                    className={`text-xs sm:text-sm font-normal uppercase tracking-wider block px-3 py-0.5 sm:py-1 rounded-full shrink-0 ${
                       isPulsing ? 'bg-red-100 text-red-700 font-bold animate-pulse' : 'bg-slate-100 text-slate-600'
                     }`}
                   >
@@ -285,19 +285,19 @@ export default function QueueDisplayPage({ params }) {
                   </span>
 
                   <div
-                    className={`font-bold tracking-tight leading-none my-auto transition-transform ${
+                    className={`font-bold tracking-tight leading-none transition-transform shrink-0 ${
                       channels.length <= 2
-                        ? 'text-7xl md:text-8xl lg:text-9xl'
+                        ? 'text-5xl sm:text-7xl lg:text-8xl xl:text-9xl'
                         : channels.length <= 4
-                        ? 'text-6xl md:text-7xl lg:text-8xl'
-                        : 'text-5xl md:text-6xl lg:text-7xl'
+                        ? 'text-5xl sm:text-6xl lg:text-7xl xl:text-8xl'
+                        : 'text-4xl sm:text-5xl lg:text-6xl xl:text-7xl'
                     } ${isPulsing ? 'text-red-600 animate-bounce' : 'text-[#000946]'}`}
                   >
                     {channel.currentDisplayQueueNumber || channel.currentQueue || '-'}
                   </div>
 
                   <div
-                    className={`w-full text-base md:text-lg lg:text-xl font-bold truncate mt-2 px-2 ${
+                    className={`w-full text-sm sm:text-base lg:text-lg font-bold truncate px-2 shrink-0 ${
                       isPulsing ? 'text-red-900' : 'text-slate-900'
                     }`}
                   >
