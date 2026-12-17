@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { updateStudentNationalId } from '../../lib/studentService';
+import { updateStudentNationalId, isAdminManagedRecord } from '../../lib/studentService';
 
 export default function EditProfileModal({ currentProfile, liffProfile, onProfileUpdated, onCancel }) {
   const [fullName, setFullName] = useState(currentProfile?.fullName || '');
@@ -10,6 +10,13 @@ export default function EditProfileModal({ currentProfile, liffProfile, onProfil
   const [nationalId, setNationalId] = useState(currentProfile?.nationalId || '');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  const isAdminManaged = isAdminManagedRecord(currentProfile);
+  const lockFullName = isAdminManaged && Boolean(currentProfile?.fullName?.trim());
+  const lockFullNameEn = isAdminManaged && Boolean(currentProfile?.fullNameEn?.trim());
+  const lockStudentId = isAdminManaged && Boolean(currentProfile?.studentId?.trim());
+  const lockNationalId = isAdminManaged && Boolean(currentProfile?.nationalId?.trim());
+  const allFieldsLocked = lockFullName && lockFullNameEn && lockStudentId && lockNationalId;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -45,12 +52,13 @@ export default function EditProfileModal({ currentProfile, liffProfile, onProfil
         linePictureUrl: liffProfile?.pictureUrl || currentProfile?.linePictureUrl || null
       };
 
-      // ทำการอัปเดตโปรไฟล์และ Cascade เลขบัตรประชาชนไปยังทุก registrations ที่ผูกกับนักเรียนคนนี้
+      // ทำการอัปเดตโปรไฟล์และ Cascade เลขบัตรประชาชน โดยไม่เขียนทับข้อมูลที่เจ้าหน้าที่ลงทะเบียนไว้
       const updated = await updateStudentNationalId({
         oldNationalId,
         newNationalId: trimmedNationalId,
         lineUserId,
-        profileData: profilePayload
+        profileData: profilePayload,
+        preserveAdminData: true
       });
 
       onProfileUpdated({
@@ -83,6 +91,12 @@ export default function EditProfileModal({ currentProfile, liffProfile, onProfil
           </button>
         </div>
         
+        {isAdminManaged && (
+          <div className="mb-4 p-3 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs leading-relaxed">
+            ข้อมูลที่เจ้าหน้าที่ลงทะเบียนไว้จะถูกล็อกเพื่อป้องกันข้อมูลคลาดเคลื่อน (สามารถกรอกเติมเฉพาะช่องที่ยังว่างได้ หากต้องการแก้ไขข้อมูลเดิมกรุณาติดต่อเจ้าหน้าที่)
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <div className="flex items-center justify-between mb-1">
@@ -90,7 +104,7 @@ export default function EditProfileModal({ currentProfile, liffProfile, onProfil
                 NAME SURNAME (ENG)
               </label>
               <span className="text-[11px] font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                ตัวพิมพ์ใหญ่
+                {lockFullNameEn ? 'ยืนยันโดยเจ้าหน้าที่' : 'ตัวพิมพ์ใหญ่'}
               </span>
             </div>
             <input 
@@ -98,7 +112,12 @@ export default function EditProfileModal({ currentProfile, liffProfile, onProfil
               type="text" 
               value={fullNameEn} 
               onChange={(e) => setFullNameEn(e.target.value.toUpperCase())} 
-              className="w-full p-3 bg-white text-slate-900 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#000946]/20 focus:border-[#000946] outline-none placeholder:text-slate-400 font-medium text-sm transition-all uppercase tracking-wide" 
+              disabled={lockFullNameEn}
+              className={`w-full p-3 border rounded-xl outline-none placeholder:text-slate-400 font-medium text-sm transition-all uppercase tracking-wide ${
+                lockFullNameEn
+                  ? 'bg-slate-100 text-slate-500 border-slate-200 cursor-not-allowed'
+                  : 'bg-white text-slate-900 border-slate-300 focus:ring-2 focus:ring-[#000946]/20 focus:border-[#000946]'
+              }`}
               placeholder="FIRSTNAME LASTNAME"
             />
             <p className="text-xs text-rose-600 mt-1 font-medium">
@@ -116,7 +135,12 @@ export default function EditProfileModal({ currentProfile, liffProfile, onProfil
               value={fullName} 
               onChange={(e) => setFullName(e.target.value)} 
               required 
-              className="w-full p-3 bg-white text-slate-900 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#000946]/20 focus:border-[#000946] outline-none placeholder:text-slate-400 font-normal text-sm transition-all" 
+              disabled={lockFullName}
+              className={`w-full p-3 border rounded-xl outline-none placeholder:text-slate-400 font-normal text-sm transition-all ${
+                lockFullName
+                  ? 'bg-slate-100 text-slate-500 border-slate-200 cursor-not-allowed'
+                  : 'bg-white text-slate-900 border-slate-300 focus:ring-2 focus:ring-[#000946]/20 focus:border-[#000946]'
+              }`}
               placeholder="กรุณากรอกชื่อและนามสกุล"
             />
           </div>
@@ -130,7 +154,12 @@ export default function EditProfileModal({ currentProfile, liffProfile, onProfil
               type="text" 
               value={studentId} 
               onChange={(e) => setStudentId(e.target.value)} 
-              className="w-full p-3 bg-white text-slate-900 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#000946]/20 focus:border-[#000946] outline-none placeholder:text-slate-400 font-normal text-sm transition-all" 
+              disabled={lockStudentId}
+              className={`w-full p-3 border rounded-xl outline-none placeholder:text-slate-400 font-normal text-sm transition-all ${
+                lockStudentId
+                  ? 'bg-slate-100 text-slate-500 border-slate-200 cursor-not-allowed'
+                  : 'bg-white text-slate-900 border-slate-300 focus:ring-2 focus:ring-[#000946]/20 focus:border-[#000946]'
+              }`}
               placeholder="กรุณากรอกรหัสผู้สมัคร (หากมี)"
             />
           </div>
@@ -145,8 +174,13 @@ export default function EditProfileModal({ currentProfile, liffProfile, onProfil
               value={nationalId} 
               onChange={(e) => setNationalId(e.target.value)} 
               required 
+              disabled={lockNationalId}
               pattern="\d{13}" 
-              className="w-full p-3 bg-white text-slate-900 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#000946]/20 focus:border-[#000946] outline-none placeholder:text-slate-400 font-normal text-sm tracking-wide transition-all" 
+              className={`w-full p-3 border rounded-xl outline-none placeholder:text-slate-400 font-normal text-sm tracking-wide transition-all ${
+                lockNationalId
+                  ? 'bg-slate-100 text-slate-500 border-slate-200 cursor-not-allowed'
+                  : 'bg-white text-slate-900 border-slate-300 focus:ring-2 focus:ring-[#000946]/20 focus:border-[#000946]'
+              }`}
               placeholder="กรุณากรอกเลขบัตรประชาชน"
             />
           </div>
@@ -163,15 +197,17 @@ export default function EditProfileModal({ currentProfile, liffProfile, onProfil
               onClick={onCancel}
               className="flex-1 py-3 px-4 bg-slate-100 text-slate-700 font-normal rounded-xl hover:bg-slate-200 transition-colors text-sm"
             >
-              ยกเลิก
+              {allFieldsLocked ? 'ปิดหน้าต่าง' : 'ยกเลิก'}
             </button>
-            <button 
-              type="submit" 
-              disabled={isSubmitting}
-              className="flex-1 py-3 px-4 bg-[#000946] hover:bg-[#00125e] text-white font-normal rounded-xl shadow-sm hover:shadow transition-all disabled:bg-slate-300 text-sm"
-            >
-              {isSubmitting ? 'กำลังบันทึก...' : 'บันทึก'}
-            </button>
+            {!allFieldsLocked && (
+              <button 
+                type="submit" 
+                disabled={isSubmitting}
+                className="flex-1 py-3 px-4 bg-[#000946] hover:bg-[#00125e] text-white font-normal rounded-xl shadow-sm hover:shadow transition-all disabled:bg-slate-300 text-sm"
+              >
+                {isSubmitting ? 'กำลังบันทึก...' : 'บันทึก'}
+              </button>
+            )}
           </div>
         </form>
       </div>

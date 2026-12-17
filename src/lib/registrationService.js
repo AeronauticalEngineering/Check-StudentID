@@ -171,10 +171,11 @@ export async function syncUnlinkedRegistrations(nationalId, lineUserId, profileD
     if (lineUserId && data.lineUserId !== lineUserId) {
       updates.lineUserId = lineUserId;
     }
-    if (profileData.fullNameEn && (!data.fullNameEn || data.fullNameEn !== profileData.fullNameEn)) {
+    // เติมข้อมูลให้เฉพาะช่องที่ยังว่างอยู่เท่านั้น ห้ามเขียนทับข้อมูลเดิมที่เจ้าหน้าที่ลงทะเบียนไว้
+    if (profileData.fullNameEn && (!data.fullNameEn || String(data.fullNameEn).trim() === '' || String(data.fullNameEn).trim() === '-')) {
       updates.fullNameEn = profileData.fullNameEn;
     }
-    if (profileData.fullName && (!data.fullName || data.fullName !== profileData.fullName)) {
+    if (profileData.fullName && (!data.fullName || String(data.fullName).trim() === '' || String(data.fullName).trim() === '-')) {
       updates.fullName = profileData.fullName;
     }
     if (Object.keys(updates).length > 0) {

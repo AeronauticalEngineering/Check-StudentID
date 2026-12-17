@@ -903,7 +903,7 @@ export default function MyRegistrationsPage() {
               if (data.lineUserId !== liffProfile.userId) {
                 updates.lineUserId = liffProfile.userId;
               }
-              if (studentDbProfile.fullNameEn && (!data.fullNameEn || data.fullNameEn !== studentDbProfile.fullNameEn)) {
+              if (studentDbProfile.fullNameEn && (!data.fullNameEn || String(data.fullNameEn).trim() === '' || String(data.fullNameEn).trim() === '-')) {
                 updates.fullNameEn = studentDbProfile.fullNameEn;
               }
               if (Object.keys(updates).length > 0) {

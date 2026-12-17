@@ -767,3 +767,13 @@ AERO Student is an end-to-end Student Activity Registration, Seating Allocation,
 2. **หน้าต่างคะแนนฝั่งกรรมการและ Admin (`src/components/ExaminerScoringModal.js`, `src/app/station/examiner/[activityId]/[channelId]/page.js`, `src/components/WrittenExamScoringModal.js`)**:
    - เพิ่ม Fallback อ่านจาก `writtenExamTotal` ควบคู่กับ `writtenExamScore` และข้ามค่า `-` เพื่อให้โต๊ะกรรมการแสดงทั้งคะแนนรวมและรายละเอียดคะแนนรายวิชาครบถ้วน
    - แสดงข้อความแจ้งเตือนคะแนนรวมเดิมใน `WrittenExamScoringModal` กรณีข้อมูลเก่ามีเฉพาะคะแนนรวมโดยยังไม่มีรายละเอียดรายวิชา
+
+
+### 45. ป้องกันการเขียนทับข้อมูลเดิมที่เจ้าหน้าที่ลงทะเบียนให้ (Admin Data Wins / Match by National ID Key)
+1. **Service Layer (`src/lib/studentService.js`, `src/lib/registrationService.js`, `src/app/student/my-registrations/page.js`)**:
+   - ใช้ `nationalId` (เลขบัตรประชาชน 13 หลัก) เป็น Key หลักในการเชื่อมบัญชี LINE โดยเพิ่มฟังก์ชัน `lookupExistingStudentByNationalId` และ `isAdminManagedRecord`
+   - ปรับ `registerOrLinkStudentProfile` และ `syncUnlinkedRegistrations` ให้ยึดข้อมูลเดิมที่มีอยู่ในระบบ (โดยเฉพาะข้อมูลจากแอดมิน) เป็นหลัก และเติมเฉพาะช่องที่ยังว่างอยู่เท่านั้น ห้ามเขียนทับ `fullName`, `fullNameEn`, `studentId` เดิม
+   - เพิ่มพารามิเตอร์ `preserveAdminData` ใน `updateStudentNationalId` (ฝั่ง Student ส่งเป็น `true`, ฝั่ง Admin คงสิทธิ์แก้ไขเต็มรูปแบบเป็น `false`) เพื่อป้องกันไม่ให้การแก้ไขโปรไฟล์ของนักเรียนไป Cascade เขียนทับข้อมูลใน `registrations` ที่เจ้าหน้าที่ลงทะเบียนไว้ให้
+2. **หน้าตั้งค่าโปรไฟล์และแก้ไขโปรไฟล์ (`ProfileSetupForm.js`, `EditProfileModal.js`, `EditProfileForm.js`)**:
+   - คงฟอร์มกรอก 4 ช่องเดิมสำหรับนักเรียนทุกคน แต่เมื่อเลขบัตรประชาชนตรงกับข้อมูลเดิมในระบบ จะแสดงหน้าจอยืนยันตัวตน (แสดงชื่อ-สกุล, ชื่ออังกฤษ, รหัสผู้สมัคร จากระบบเดิม) ก่อนเชื่อมต่อ LINE เพื่อป้องกันการพิมพ์เลขบัตรผิดไปผูกบัญชีผู้อื่น
+   - ล็อกช่องข้อมูลที่เจ้าหน้าที่ลงทะเบียนไว้แล้วในหน้าแก้ไขโปรไฟล์ (เปิดให้กรอกเติมได้เฉพาะช่องที่ยังว่าง) พร้อมแจ้งให้ติดต่อเจ้าหน้าที่หากต้องการแก้ไขข้อมูลเดิม

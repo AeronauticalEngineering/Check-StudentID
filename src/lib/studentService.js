@@ -17,6 +17,89 @@ import {
 const COLLECTION_NAME = 'studentProfiles';
 
 /**
+ * ตรวจสอบว่าข้อมูลโปรไฟล์หรือการลงทะเบียนนี้ถูกสร้าง/นำเข้าโดยเจ้าหน้าที่หรือไม่
+ * @param {object|null} record
+ * @returns {boolean}
+ */
+export function isAdminManagedRecord(record) {
+  if (!record) return false;
+  if (record.isAdminManaged === true) return true;
+  if (String(record.importedFrom || '').toLowerCase().startsWith('admin')) return true;
+  if (String(record.registeredBy || '').toLowerCase().startsWith('admin')) return true;
+  if (record.source === 'registration_link' || String(record.source || '').toLowerCase().startsWith('admin')) return true;
+  return false;
+}
+
+const pickNonEmpty = (...values) => {
+  for (const v of values) {
+    if (v !== undefined && v !== null) {
+      const s = String(v).trim();
+      if (s !== '' && s !== '-') return s;
+    }
+  }
+  return null;
+};
+
+/**
+ * ค้นหาข้อมูลเดิมจากเลขบัตรประชาชน 13 หลัก (ใช้ตรวจสอบก่อนผูก LINE เพื่อยืนยันตัวตนและไม่ทับข้อมูลเดิม)
+ * @param {string} nationalId
+ * @param {string|null} currentLineUserId
+ * @returns {Promise<object|null>}
+ */
+export async function lookupExistingStudentByNationalId(nationalId, currentLineUserId = null) {
+  const trimmedNationalId = nationalId?.trim();
+  if (!trimmedNationalId || trimmedNationalId.length !== 13 || !/^\d{13}$/.test(trimmedNationalId)) {
+    throw new Error('เลขประจำตัวประชาชนต้องเป็นตัวเลข 13 หลัก');
+  }
+
+  // 1. ค้นหาจาก studentProfiles
+  const profileSnap = await getDocs(
+    query(collection(db, COLLECTION_NAME), where('nationalId', '==', trimmedNationalId))
+  );
+
+  let foundProfile = null;
+  profileSnap.forEach(d => {
+    const data = { id: d.id, ...d.data() };
+    if (data.lineUserId && currentLineUserId && data.lineUserId !== currentLineUserId) {
+      throw new Error('เลขประจำตัวประชาชนนี้ถูกผูกไว้กับบัญชี LINE อื่นแล้ว หากมีข้อสงสัยกรุณาติดต่อเจ้าหน้าที่');
+    }
+    if (!foundProfile || isAdminManagedRecord(data)) {
+      foundProfile = data;
+    }
+  });
+
+  // 2. ค้นหาจาก registrations
+  const regSnap = await getDocs(
+    query(collection(db, 'registrations'), where('nationalId', '==', trimmedNationalId))
+  );
+
+  let foundAdminReg = null;
+  let foundAnyReg = null;
+  regSnap.forEach(d => {
+    const data = { id: d.id, ...d.data() };
+    if (data.lineUserId && currentLineUserId && data.lineUserId !== currentLineUserId) {
+      throw new Error('เลขประจำตัวประชาชนนี้ถูกผูกไว้กับบัญชี LINE อื่นแล้ว หากมีข้อสงสัยกรุณาติดต่อเจ้าหน้าที่');
+    }
+    if (!foundAnyReg) foundAnyReg = data;
+    if (!foundAdminReg && isAdminManagedRecord(data)) foundAdminReg = data;
+  });
+
+  const bestReg = foundAdminReg || foundAnyReg;
+  if (!foundProfile && !bestReg) {
+    return null;
+  }
+
+  return {
+    nationalId: trimmedNationalId,
+    fullName: pickNonEmpty(foundAdminReg?.fullName, foundProfile?.fullName, bestReg?.fullName),
+    fullNameEn: pickNonEmpty(foundAdminReg?.fullNameEn, foundProfile?.fullNameEn, bestReg?.fullNameEn),
+    studentId: pickNonEmpty(foundAdminReg?.studentId, foundProfile?.studentId, bestReg?.studentId),
+    isAdminManaged: Boolean(isAdminManagedRecord(foundProfile) || isAdminManagedRecord(bestReg)),
+    registrationsCount: regSnap.size
+  };
+}
+
+/**
  * ค้นหาโปรไฟล์นักเรียนจาก LINE User ID หรือ National ID
  * รองรับทั้ง Document ID ที่เป็น lineUserId หรือฟิลด์ nationalId
  * @param {string} lineUserId 
@@ -379,11 +462,30 @@ export async function registerOrLinkStudentProfile({
   });
 
   if (existingProfile) {
+    const snapRegs = await getDocs(
+      query(collection(db, 'registrations'), where('nationalId', '==', trimmedNationalId))
+    );
+
+    let adminRegData = null;
+    snapRegs.forEach(regDoc => {
+      const rData = regDoc.data();
+      if (!adminRegData && isAdminManagedRecord(rData)) {
+        adminRegData = rData;
+      }
+    });
+
+    // ยึดข้อมูลเดิมในระบบ (โดยเฉพาะข้อมูลจากแอดมิน) เป็นหลัก เติมเฉพาะช่องที่ว่าง (Admin Data Wins)
+    const resolvedFullName = pickNonEmpty(adminRegData?.fullName, existingProfile.fullName, trimmedFullName);
+    const resolvedFullNameEn = pickNonEmpty(adminRegData?.fullNameEn, existingProfile.fullNameEn, trimmedFullNameEn);
+    const resolvedStudentId = pickNonEmpty(adminRegData?.studentId, existingProfile.studentId, trimmedStudentId);
+    const adminManaged = Boolean(isAdminManagedRecord(existingProfile) || Boolean(adminRegData));
+
     const updatedProfile = {
       ...existingProfile,
-      fullName: trimmedFullName || existingProfile.fullName,
-      fullNameEn: trimmedFullNameEn || existingProfile.fullNameEn || null,
-      studentId: trimmedStudentId || existingProfile.studentId || null,
+      fullName: resolvedFullName,
+      fullNameEn: resolvedFullNameEn ? resolvedFullNameEn.toUpperCase() : null,
+      studentId: resolvedStudentId || null,
+      isAdminManaged: adminManaged,
       lineUserId: userId,
       lineDisplayName: displayName || existingProfile.lineDisplayName || null,
       linePictureUrl: pictureUrl || existingProfile.linePictureUrl || null,
@@ -397,18 +499,23 @@ export async function registerOrLinkStudentProfile({
       batch.delete(ref);
     });
 
-    // Cascade อัปเดตทุก registrations ที่ตรงกับเลขบัตรประชาชนนี้
-    const snapRegs = await getDocs(
-      query(collection(db, 'registrations'), where('nationalId', '==', trimmedNationalId))
-    );
+    // Cascade ผูก lineUserId โดยห้ามเขียนทับข้อมูลเดิมที่มีอยู่แล้ว (เติมเฉพาะช่องที่ว่าง)
     snapRegs.forEach(regDoc => {
-      batch.update(regDoc.ref, {
+      const rData = regDoc.data();
+      const regUpdates = {
         lineUserId: userId,
-        fullName: trimmedFullName || regDoc.data().fullName,
-        ...(trimmedFullNameEn ? { fullNameEn: trimmedFullNameEn } : {}),
-        ...(trimmedStudentId ? { studentId: trimmedStudentId } : {}),
         updatedAt: serverTimestamp()
-      });
+      };
+      if (!pickNonEmpty(rData.fullName) && resolvedFullName) {
+        regUpdates.fullName = resolvedFullName;
+      }
+      if (!pickNonEmpty(rData.fullNameEn) && resolvedFullNameEn) {
+        regUpdates.fullNameEn = resolvedFullNameEn.toUpperCase();
+      }
+      if (!pickNonEmpty(rData.studentId) && resolvedStudentId) {
+        regUpdates.studentId = resolvedStudentId;
+      }
+      batch.update(regDoc.ref, regUpdates);
     });
 
     await batch.commit();
@@ -420,12 +527,24 @@ export async function registerOrLinkStudentProfile({
   const regSnapshot = await getDocs(qReg);
 
   if (!regSnapshot.empty) {
-    const regData = regSnapshot.docs[0].data();
+    let regData = regSnapshot.docs[0].data();
+    regSnapshot.forEach(d => {
+      if (isAdminManagedRecord(d.data())) {
+        regData = d.data();
+      }
+    });
+
+    // ยึดข้อมูลเดิมจากการลงทะเบียนเป็นหลัก เติมเฉพาะช่องที่ว่าง
+    const resolvedFullName = pickNonEmpty(regData.fullName, trimmedFullName);
+    const resolvedFullNameEn = pickNonEmpty(regData.fullNameEn, trimmedFullNameEn);
+    const resolvedStudentId = pickNonEmpty(regData.studentId, trimmedStudentId);
+
     const profileData = {
       nationalId: trimmedNationalId,
-      fullName: trimmedFullName || regData.fullName,
-      fullNameEn: trimmedFullNameEn || regData.fullNameEn || null,
-      studentId: trimmedStudentId || regData.studentId || null,
+      fullName: resolvedFullName,
+      fullNameEn: resolvedFullNameEn ? resolvedFullNameEn.toUpperCase() : null,
+      studentId: resolvedStudentId || null,
+      isAdminManaged: isAdminManagedRecord(regData),
       lineUserId: userId,
       lineDisplayName: displayName || null,
       linePictureUrl: pictureUrl || null,
@@ -437,15 +556,23 @@ export async function registerOrLinkStudentProfile({
     const newDocRef = doc(db, COLLECTION_NAME, userId);
     batch.set(newDocRef, profileData);
 
-    // Cascade ผูก lineUserId ในทุก registration ที่พบ
+    // Cascade ผูก lineUserId ในทุก registration ที่พบ โดยไม่เขียนทับข้อมูลเดิมที่มีอยู่แล้ว
     regSnapshot.forEach(regDoc => {
-      batch.update(regDoc.ref, {
+      const rData = regDoc.data();
+      const regUpdates = {
         lineUserId: userId,
-        fullName: trimmedFullName || regDoc.data().fullName,
-        ...(trimmedFullNameEn ? { fullNameEn: trimmedFullNameEn } : {}),
-        ...(trimmedStudentId ? { studentId: trimmedStudentId } : {}),
         updatedAt: serverTimestamp()
-      });
+      };
+      if (!pickNonEmpty(rData.fullName) && resolvedFullName) {
+        regUpdates.fullName = resolvedFullName;
+      }
+      if (!pickNonEmpty(rData.fullNameEn) && resolvedFullNameEn) {
+        regUpdates.fullNameEn = resolvedFullNameEn.toUpperCase();
+      }
+      if (!pickNonEmpty(rData.studentId) && resolvedStudentId) {
+        regUpdates.studentId = resolvedStudentId;
+      }
+      batch.update(regDoc.ref, regUpdates);
     });
 
     await batch.commit();
@@ -527,7 +654,8 @@ export async function updateStudentNationalId({
   oldNationalId,
   newNationalId,
   lineUserId = null,
-  profileData = {}
+  profileData = {},
+  preserveAdminData = false
 }) {
   const trimmedNewNat = newNationalId?.trim();
   const trimmedOldNat = oldNationalId?.trim();
@@ -594,11 +722,59 @@ export async function updateStudentNationalId({
     targetDocId = firstExisting ? firstExisting.id : trimmedNewNat;
   }
 
+  // 3. ค้นหา registrations ทั้งหมดที่เกี่ยวข้องก่อน เพื่อตรวจสอบว่ามีข้อมูลจากแอดมินหรือไม่
+  const regDocMap = new Map();
+
+  if (lineUserId) {
+    const snapLine = await getDocs(query(collection(db, 'registrations'), where('lineUserId', '==', lineUserId)));
+    snapLine.forEach(d => regDocMap.set(d.id, d));
+  }
+
+  if (trimmedOldNat) {
+    const snapOld = await getDocs(query(collection(db, 'registrations'), where('nationalId', '==', trimmedOldNat)));
+    snapOld.forEach(d => regDocMap.set(d.id, d));
+  }
+
+  if (trimmedNewNat) {
+    const snapNew = await getDocs(query(collection(db, 'registrations'), where('nationalId', '==', trimmedNewNat)));
+    snapNew.forEach(d => regDocMap.set(d.id, d));
+  }
+
+  let matchedAdminReg = null;
+  regDocMap.forEach(docSnap => {
+    const dData = docSnap.data();
+    if (!matchedAdminReg && isAdminManagedRecord(dData) && dData.nationalId === trimmedNewNat) {
+      matchedAdminReg = dData;
+    }
+  });
+  if (!matchedAdminReg) {
+    regDocMap.forEach(docSnap => {
+      const dData = docSnap.data();
+      if (!matchedAdminReg && isAdminManagedRecord(dData)) {
+        matchedAdminReg = dData;
+      }
+    });
+  }
+
+  const isTargetAdminManaged = Boolean(isAdminManagedRecord(mergedBaseData) || Boolean(matchedAdminReg));
+
   const targetDocRef = doc(db, COLLECTION_NAME, targetDocId);
+
+  const safeProfileData = { ...profileData };
+  if (preserveAdminData && isTargetAdminManaged) {
+    // ห้ามฝั่งเด็กเขียนทับชื่อไทยและรหัสผู้สมัครที่เจ้าหน้าที่กรอกไว้แล้ว (เติมเฉพาะช่องที่ว่าง)
+    const adminFullName = pickNonEmpty(matchedAdminReg?.fullName, mergedBaseData.fullName);
+    const adminStudentId = pickNonEmpty(matchedAdminReg?.studentId, mergedBaseData.studentId);
+    const adminFullNameEn = pickNonEmpty(matchedAdminReg?.fullNameEn, mergedBaseData.fullNameEn);
+    if (adminFullName) safeProfileData.fullName = adminFullName;
+    if (adminStudentId) safeProfileData.studentId = adminStudentId;
+    if (adminFullNameEn) safeProfileData.fullNameEn = adminFullNameEn.toUpperCase();
+  }
 
   const updatedProfile = {
     ...mergedBaseData,
-    ...profileData,
+    ...safeProfileData,
+    ...(isTargetAdminManaged ? { isAdminManaged: true } : {}),
     nationalId: trimmedNewNat,
     updatedAt: serverTimestamp()
   };
@@ -620,35 +796,33 @@ export async function updateStudentNationalId({
     batch.delete(doc(db, COLLECTION_NAME, trimmedOldNat));
   }
 
-  // 3. Cascade อัปเดต registrations ทั้งหมด
-  // ค้นหา registrations ที่ตรงกับ lineUserId หรือตรงกับ oldNationalId หรือ newNationalId
-  const regDocMap = new Map();
-
-  if (lineUserId) {
-    const snapLine = await getDocs(query(collection(db, 'registrations'), where('lineUserId', '==', lineUserId)));
-    snapLine.forEach(d => regDocMap.set(d.id, d));
-  }
-
-  if (trimmedOldNat) {
-    const snapOld = await getDocs(query(collection(db, 'registrations'), where('nationalId', '==', trimmedOldNat)));
-    snapOld.forEach(d => regDocMap.set(d.id, d));
-  }
-
-  if (trimmedNewNat) {
-    const snapNew = await getDocs(query(collection(db, 'registrations'), where('nationalId', '==', trimmedNewNat)));
-    snapNew.forEach(d => regDocMap.set(d.id, d));
-  }
-
   // ทำการอัปเดต nationalId ใหม่และผูก lineUserId ลงในทุก registration ที่พบ
   regDocMap.forEach((docSnap) => {
+    const existingReg = docSnap.data();
+    const regIsAdmin = isAdminManagedRecord(existingReg);
     const regUpdates = {
-      nationalId: trimmedNewNat,
       updatedAt: serverTimestamp()
     };
+
     if (lineUserId) regUpdates.lineUserId = lineUserId;
-    if (profileData.fullName) regUpdates.fullName = profileData.fullName;
-    if (profileData.fullNameEn) regUpdates.fullNameEn = profileData.fullNameEn;
-    if (profileData.studentId !== undefined) regUpdates.studentId = profileData.studentId;
+
+    if (preserveAdminData && regIsAdmin) {
+      // สำหรับกิจกรรมที่แอดมินลงทะเบียนให้: ห้ามเด็กเขียนทับชื่อ, รหัสผู้สมัคร, เลขบัตร ที่มีอยู่แล้ว (เติมเฉพาะช่องที่ว่าง)
+      if (!pickNonEmpty(existingReg.fullName) && safeProfileData.fullName) {
+        regUpdates.fullName = safeProfileData.fullName;
+      }
+      if (!pickNonEmpty(existingReg.fullNameEn) && safeProfileData.fullNameEn) {
+        regUpdates.fullNameEn = safeProfileData.fullNameEn;
+      }
+      if (!pickNonEmpty(existingReg.studentId) && safeProfileData.studentId) {
+        regUpdates.studentId = safeProfileData.studentId;
+      }
+    } else {
+      regUpdates.nationalId = trimmedNewNat;
+      if (safeProfileData.fullName) regUpdates.fullName = safeProfileData.fullName;
+      if (safeProfileData.fullNameEn) regUpdates.fullNameEn = safeProfileData.fullNameEn;
+      if (safeProfileData.studentId !== undefined) regUpdates.studentId = safeProfileData.studentId;
+    }
 
     batch.update(docSnap.ref, regUpdates);
   });

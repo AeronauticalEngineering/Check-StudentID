@@ -1,7 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { registerOrLinkStudentProfile } from '../../lib/studentService';
+import {
+  registerOrLinkStudentProfile,
+  lookupExistingStudentByNationalId
+} from '../../lib/studentService';
 import { syncUnlinkedRegistrations } from '../../lib/registrationService';
 
 export default function ProfileSetupForm({ liffProfile, onProfileCreated }) {
@@ -11,6 +14,41 @@ export default function ProfileSetupForm({ liffProfile, onProfileCreated }) {
   const [studentId, setStudentId] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [matchedRecord, setMatchedRecord] = useState(null);
+
+  const commitProfileLink = async () => {
+    setIsSubmitting(true);
+    setError('');
+    try {
+      const trimmedNationalId = nationalId.trim();
+      const trimmedFullName = fullName.trim();
+      const trimmedFullNameEn = fullNameEn.trim().toUpperCase();
+      const trimmedStudentId = studentId.trim();
+
+      // บันทึก/ผูกบัญชีโปรไฟล์นักเรียน (ใช้ nationalId เป็น key และยึดข้อมูลเดิมจากแอดมินเป็นหลัก)
+      const profile = await registerOrLinkStudentProfile({
+        nationalId: trimmedNationalId,
+        fullName: trimmedFullName,
+        fullNameEn: trimmedFullNameEn || null,
+        studentId: trimmedStudentId || null,
+        liffProfile
+      });
+
+      // ซิงค์การลงทะเบียนเดิมทั้งหมด (เติมเฉพาะช่องที่ว่าง ห้ามทับข้อมูลเดิม)
+      await syncUnlinkedRegistrations(trimmedNationalId, liffProfile.userId, {
+        fullName: profile.fullName || trimmedFullName,
+        fullNameEn: profile.fullNameEn || trimmedFullNameEn || null
+      });
+
+      onProfileCreated(profile);
+    } catch (err) {
+      setError(err.message || 'เกิดข้อผิดพลาดในการบันทึกโปรไฟล์');
+      setMatchedRecord(null);
+      console.error('Profile setup error:', err);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -20,8 +58,6 @@ export default function ProfileSetupForm({ liffProfile, onProfileCreated }) {
     try {
       const trimmedNationalId = nationalId.trim();
       const trimmedFullName = fullName.trim();
-      const trimmedFullNameEn = fullNameEn.trim().toUpperCase();
-      const trimmedStudentId = studentId.trim();
 
       if (!trimmedFullName) {
         throw new Error('กรุณากรอกชื่อ-นามสกุล (ไทย)');
@@ -31,29 +67,98 @@ export default function ProfileSetupForm({ liffProfile, onProfileCreated }) {
         throw new Error('กรุณากรอกเลขประจำตัวประชาชน 13 หลักให้ถูกต้อง');
       }
 
-      // บันทึก/ผูกบัญชีโปรไฟล์นักเรียน (รองรับทั้งนักเรียนใหม่ และนักเรียนที่มีชื่อในระบบเดิม)
-      const profile = await registerOrLinkStudentProfile({
-        nationalId: trimmedNationalId,
-        fullName: trimmedFullName,
-        fullNameEn: trimmedFullNameEn || null,
-        studentId: trimmedStudentId || null,
-        liffProfile
-      });
+      // ตรวจสอบจากเลขบัตรประชาชนก่อน ว่ามีข้อมูลเดิมในระบบหรือไม่
+      const existing = await lookupExistingStudentByNationalId(trimmedNationalId, liffProfile?.userId);
+      if (existing) {
+        setMatchedRecord(existing);
+        setIsSubmitting(false);
+        return;
+      }
 
-      // ซิงค์การลงทะเบียนเดิมทั้งหมด (ถ้ามี)
-      await syncUnlinkedRegistrations(trimmedNationalId, liffProfile.userId, {
-        fullName: trimmedFullName,
-        fullNameEn: trimmedFullNameEn || null
-      });
-
-      onProfileCreated(profile);
+      // กรณีไม่พบข้อมูลเดิม (นักเรียนใหม่) -> สร้างโปรไฟล์ใหม่ทันที
+      await commitProfileLink();
     } catch (err) {
       setError(err.message || 'เกิดข้อผิดพลาดในการบันทึกโปรไฟล์');
       console.error('Profile setup error:', err);
-    } finally {
       setIsSubmitting(false);
     }
   };
+
+  if (matchedRecord) {
+    const displayFullName = matchedRecord.fullName || fullName.trim();
+    const displayFullNameEn = matchedRecord.fullNameEn || fullNameEn.trim().toUpperCase() || '-';
+    const displayStudentId = matchedRecord.studentId || studentId.trim() || '-';
+
+    return (
+      <div className="max-w-md mx-auto p-4 sm:p-6 font-sans">
+        <div className="bg-white p-6 sm:p-8 rounded-2xl shadow-xl border border-slate-200/80 text-center space-y-5">
+          <div className="w-16 h-16 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-2xl flex items-center justify-center mx-auto">
+            <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          </div>
+
+          <div>
+            <h1 className="text-xl font-bold text-slate-900 mb-1.5">พบข้อมูลของคุณในระบบแล้ว</h1>
+            <p className="text-slate-500 text-sm font-normal leading-relaxed">
+              กรุณาตรวจสอบว่าข้อมูลด้านล่างเป็นของคุณจริงก่อนเชื่อมต่อกับบัญชี LINE
+            </p>
+          </div>
+
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-left space-y-2.5 text-sm">
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500 shrink-0">เลขบัตร ปชช.</span>
+              <span className="font-semibold text-slate-900 text-right">{matchedRecord.nationalId}</span>
+            </div>
+            <div className="flex justify-between gap-2 border-t border-slate-200/70 pt-2">
+              <span className="text-slate-500 shrink-0">ชื่อ-นามสกุล (ไทย)</span>
+              <span className="font-semibold text-slate-900 text-right">{displayFullName}</span>
+            </div>
+            <div className="flex justify-between gap-2 border-t border-slate-200/70 pt-2">
+              <span className="text-slate-500 shrink-0">NAME SURNAME (ENG)</span>
+              <span className="font-semibold text-slate-900 text-right">{displayFullNameEn}</span>
+            </div>
+            <div className="flex justify-between gap-2 border-t border-slate-200/70 pt-2">
+              <span className="text-slate-500 shrink-0">รหัสผู้สมัคร</span>
+              <span className="font-semibold text-slate-900 text-right">{displayStudentId}</span>
+            </div>
+          </div>
+
+          <div className="p-3 bg-blue-50/70 border border-blue-200/80 rounded-xl text-xs text-slate-600 text-left leading-relaxed">
+            ระบบจะใช้ข้อมูลเดิมที่เจ้าหน้าที่ลงทะเบียนไว้เป็นหลัก เพื่อป้องกันข้อมูลผิดพลาด และเติมเฉพาะช่องที่ยังว่างให้โดยอัตโนมัติ
+          </div>
+
+          {error && (
+            <div className="p-3.5 bg-rose-50 text-rose-700 text-sm font-normal rounded-xl border border-rose-200 text-left">
+              {error}
+            </div>
+          )}
+
+          <div className="space-y-2.5 pt-1">
+            <button
+              type="button"
+              onClick={commitProfileLink}
+              disabled={isSubmitting}
+              className="w-full py-3.5 bg-[#000946] hover:bg-[#00125e] text-white font-medium rounded-xl shadow-lg shadow-[#000946]/20 disabled:bg-slate-300 transition-all text-sm flex items-center justify-center gap-2 cursor-pointer"
+            >
+              {isSubmitting ? 'กำลังเชื่อมต่อบัญชี LINE...' : 'ยืนยันว่าเป็นฉัน และเชื่อมต่อ LINE'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMatchedRecord(null);
+                setError('');
+              }}
+              disabled={isSubmitting}
+              className="w-full py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-normal rounded-xl transition-colors text-sm cursor-pointer"
+            >
+              ไม่ใช่ฉัน (กลับไปตรวจเลขบัตรประชาชน)
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-md mx-auto p-4 sm:p-6 font-sans">
